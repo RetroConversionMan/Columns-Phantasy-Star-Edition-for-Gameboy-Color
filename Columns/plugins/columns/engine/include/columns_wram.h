@@ -11,6 +11,7 @@
 #define RENDER_WRAM 0xDC20
 #define INPUT_WRAM 0xDC40
 #define SAVE_STATUS_WRAM 0xDC60
+#define MUSIC_WRAM 0xDC80
 #define COLUMNS_WRAM_BANK 2
 
 #endif

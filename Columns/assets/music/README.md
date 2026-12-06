@@ -1,3 +1,1 @@
-Place .uge and .mod files in this folder to use them as music in your game
-
-Docs: https://www.gbstudio.dev/docs/assets/music/
+Columns plays its music through the project-local engine. See the [build instructions](../../../README.md#build-and-edit) to reimport the Phantasy Star GBC score.

@@ -228,17 +228,6 @@ static uint8_t update(uint8_t held, uint8_t pressed) {
     return 0;
 }
 
-void game_sound(uint8_t sound) BANKED {
-    static const uint16_t pitch[] = { 0, 1575, 1800, 960, 1910, 1720, 1280 };
-    static const uint8_t volume[] = { 0, 0x41, 0x61, 0x82, 0xa3, 0x71, 0x93 };
-    uint8_t enabled = view.screen == OPTIONS ? view.options.sound : saved.options.sound;
-    if (!(enabled & SOUND_ENABLED) || !sound) return;
-    NR21_REG = 0x86;
-    NR22_REG = volume[sound];
-    NR23_REG = (uint8_t)pitch[sound];
-    NR24_REG = 0x80u | (uint8_t)(pitch[sound] >> 8u);
-}
-
 void columns_init(void) BANKED {
     /* The scene loads normally, then the puzzle loop takes over on its first update. */
 }
