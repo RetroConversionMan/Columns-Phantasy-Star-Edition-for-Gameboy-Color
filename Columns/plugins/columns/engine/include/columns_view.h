@@ -4,6 +4,7 @@
 #include "columns_save.h"
 
 enum Screen { TITLE, OPTIONS, RECORDS, CONTROLS, BOARD, PAUSED, RESULTS };
+enum Redraw { REDRAW_NONE, REDRAW_ALL, REDRAW_SCORE_AND_TIME };
 
 typedef struct {
     uint8_t screen, cursor, record_mode, record_colors, rank, editing;

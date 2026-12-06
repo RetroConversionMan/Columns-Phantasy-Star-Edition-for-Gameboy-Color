@@ -5,7 +5,6 @@
 #include <gb/gb.h>
 #include <gb/cgb.h>
 #include <string.h>
-#include "bankdata.h"
 #include "columns_media.h"
 #include "columns_wram.h"
 
@@ -19,6 +18,9 @@ typedef struct {
 #define FIRST_COMMAND 0x81u
 #define LAST_COMMAND 0x94u
 #define NO_COMMAND 0x80u
+#define MUSIC_ID_MASK 0x1fu
+#define MUSIC_LOOP 0x20u
+#define EFFECTS_ENABLED 0x40u
 
 typedef struct {
     uint8_t requested, loop, playing, fault;
@@ -26,6 +28,7 @@ typedef struct {
     uint16_t tone[3];
     uint8_t volume[4], noise, latch, noise_written;
     uint8_t previous_volume[4], previous_noise, effect_frames;
+    volatile uint8_t request, effect_request;
 } Score;
 
 static __at(MUSIC_WRAM) Score score;
@@ -34,9 +37,12 @@ typedef char score_must_leave_stack[(MUSIC_WRAM + sizeof(Score) <= 0xDF00u) ? 1 
 #define R score.ram
 #define CH(n) (R + 14u + 32u * (n))
 
+uint16_t columns_read_score_word(const uint8_t *address, uint8_t bank) NONBANKED;
+void columns_music_scanline(void) NONBANKED;
+
 static uint8_t rd(uint16_t addr) {
     if (addr >= SCORE_FIRST && addr < SCORE_END) {
-        return ReadBankedUBYTE(columns_score_bytes + (addr - SCORE_FIRST), SCORE_ROM_BANK);
+        return (uint8_t)columns_read_score_word(columns_score_bytes + (addr - SCORE_FIRST), SCORE_ROM_BANK);
     }
     score.fault = 10;
     return 0;
@@ -44,7 +50,7 @@ static uint8_t rd(uint16_t addr) {
 
 static uint16_t rw(uint16_t addr) {
     if (addr >= SCORE_FIRST && addr < SCORE_END - 1u) {
-        return ReadBankedUWORD(columns_score_bytes + (addr - SCORE_FIRST), SCORE_ROM_BANK);
+        return columns_read_score_word(columns_score_bytes + (addr - SCORE_FIRST), SCORE_ROM_BANK);
     }
     score.fault = 10;
     return 0;
@@ -625,38 +631,30 @@ static void step_score(void) {
 /* Levels 1–12 use the same order as the scene artwork. */
 static const uint8_t music_by_level[MAX_LEVEL] = {5, 3, 13, 7, 15, 6, 11, 9, 14, 12, 16, 17};
 
-void columns_music_init(void) BANKED {
-    memset(&score, 0, sizeof(score));
-    NR52_REG = 0;
-    NR52_REG = 0x80;
-    NR50_REG = 0x77;
-    NR51_REG = 0xff;
-    NR10_REG = 0;
-    NR11_REG = NR21_REG = 0x80;
-    memset(score.previous_volume, 255, sizeof(score.previous_volume));
-    score.previous_noise = 255;
-    start_score(0);
-    apu();
+static void start_effect(uint8_t sound) {
+    static const uint16_t pitch[] = {0, 1575, 1800, 960, 1910, 1720, 1280};
+    static const uint8_t volume[] = {0, 0x41, 0x61, 0x82, 0xa3, 0x71, 0x93};
+    /* GBC envelope steps run at 64 Hz. Give each effect its full decay. */
+    static const uint8_t frames[] = {0, 5, 7, 16, 29, 8, 26};
+    score.effect_frames = frames[sound];
+    score.previous_volume[1] = 255;
+    NR21_REG = 0x86;
+    NR22_REG = volume[sound];
+    NR23_REG = (uint8_t)pitch[sound];
+    NR24_REG = 0x80u | (uint8_t)(pitch[sound] >> 8u);
 }
 
-void columns_music_update(void) BANKED {
-    const Options *options = (view.screen == OPTIONS) ? &view.options : &saved.options;
-    uint8_t id = MUSIC_SELECTION(*options), loop = 1;
+void columns_music_tick(void) BANKED {
+    uint8_t request = score.request;
+    uint8_t id = request & MUSIC_ID_MASK;
+    uint8_t loop = (request & MUSIC_LOOP) != 0;
+    uint8_t effect = score.effect_request;
+    score.effect_request = QUIET;
 
-    if (!(options->sound & SOUND_ENABLED)) {
+    if (!(request & EFFECTS_ENABLED))
         score.effect_frames = 0;
-        id = 0;
-    } else if (id >= TRACK_OFF) {
-        id = 0;
-    } else if (id == TRACK_AUTO) {
-        if (view.screen == BOARD || view.screen == PAUSED)
-            id = music_by_level[game.level - 1u];
-        else if (view.screen == RESULTS) {
-            id = game.result == STACK_FULL ? 18 : 19;
-            loop = 0;
-        } else
-            id = 1;
-    }
+    else if (effect != QUIET)
+        start_effect(effect);
 
     if (id != score.requested || loop != score.loop) {
         score.requested = id;
@@ -671,18 +669,53 @@ void columns_music_update(void) BANKED {
     apu();
 }
 
-void game_sound(uint8_t sound) BANKED {
-    static const uint16_t pitch[] = {0, 1575, 1800, 960, 1910, 1720, 1280};
-    static const uint8_t volume[] = {0, 0x41, 0x61, 0x82, 0xa3, 0x71, 0x93};
-    /* GBC envelope steps run at 64 Hz. Give each effect its full decay. */
-    static const uint8_t frames[] = {0, 5, 7, 16, 29, 8, 26};
-    uint8_t enabled = view.screen == OPTIONS ? view.options.sound : saved.options.sound;
-    if (!(enabled & SOUND_ENABLED) || sound == QUIET)
+void columns_music_init(void) BANKED {
+    memset(&score, 0, sizeof(score));
+    NR52_REG = 0;
+    NR52_REG = 0x80;
+    NR50_REG = 0x77;
+    NR51_REG = 0xff;
+    NR10_REG = 0;
+    NR11_REG = NR21_REG = 0x80;
+    memset(score.previous_volume, 255, sizeof(score.previous_volume));
+    score.previous_noise = 255;
+    start_score(0);
+    apu();
+
+    /* Clock the score once per display frame, outside the VBlank graphics window. */
+    CRITICAL {
+        add_LCD(columns_music_scanline);
+        LYC_REG = 8u;
+        STAT_REG = STATF_LYC;
+        IF_REG &= (uint8_t)~LCD_IFLAG;
+        IE_REG |= LCD_IFLAG;
+    }
+}
+
+void columns_music_update(void) BANKED {
+    const Options *options = (view.screen == OPTIONS) ? &view.options : &saved.options;
+    uint8_t id = MUSIC_SELECTION(*options), loop = 1;
+
+    if (!(options->sound & SOUND_ENABLED)) {
+        score.request = 0;
         return;
-    score.effect_frames = frames[sound];
-    score.previous_volume[1] = 255;
-    NR21_REG = 0x86;
-    NR22_REG = volume[sound];
-    NR23_REG = (uint8_t)pitch[sound];
-    NR24_REG = 0x80u | (uint8_t)(pitch[sound] >> 8u);
+    } else if (id >= TRACK_OFF) {
+        id = 0;
+    } else if (id == TRACK_AUTO) {
+        if (view.screen == BOARD || view.screen == PAUSED)
+            id = music_by_level[game.level - 1u];
+        else if (view.screen == RESULTS) {
+            id = game.result == STACK_FULL ? 18 : 19;
+            loop = 0;
+        } else
+            id = 1;
+    }
+
+    score.request = id | (loop ? MUSIC_LOOP : 0u) | EFFECTS_ENABLED;
+}
+
+void game_sound(uint8_t sound) BANKED {
+    uint8_t enabled = view.screen == OPTIONS ? view.options.sound : saved.options.sound;
+    if ((enabled & SOUND_ENABLED) && sound != QUIET)
+        score.effect_request = sound;
 }

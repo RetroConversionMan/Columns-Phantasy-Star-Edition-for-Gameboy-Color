@@ -204,10 +204,14 @@ static uint8_t board_frame(uint8_t held, uint8_t pressed) {
         suspend_game();
         return 1;
     }
-    return old_score != game.score || old_time != game.time || old_phase != game.phase ||
-           old_x != (uint8_t)game.x || (game.phase == CLEARING && ((old_delay ^ game.delay) & 2u)) ||
-           memcmp(&old_piece, &game.piece, sizeof(Piece)) ||
-           (game.rules.mode == FLASH && !(input_state.frame & 15u));
+    if (old_phase != game.phase || old_x != (uint8_t)game.x ||
+        (game.phase == CLEARING && ((old_delay ^ game.delay) & 2u)) ||
+        memcmp(&old_piece, &game.piece, sizeof(Piece)) ||
+        (game.rules.mode == FLASH && !(input_state.frame & 15u))) return REDRAW_ALL;
+    if (old_score != game.score || old_time != game.time) {
+        return game.next.gems[0] == MAGIC ? REDRAW_ALL : REDRAW_SCORE_AND_TIME;
+    }
+    return REDRAW_NONE;
 }
 
 static uint8_t update(uint8_t held, uint8_t pressed) {
@@ -248,10 +252,11 @@ void columns_play_loop(void) {
     IF_REG = 0;
     remove_VBL(VBL_isr);
     add_VBL(sample_buttons);
+    remove_LCD_ISRs();
     enable_interrupts();
     save_load();
-    columns_music_init();
     view_init();
+    columns_music_init();
     change_screen(TITLE);
     columns_music_update();
     view_present(1, 0);

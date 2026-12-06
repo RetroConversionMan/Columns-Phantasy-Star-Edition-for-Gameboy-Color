@@ -190,6 +190,12 @@ static void controls(void) {
     print_at(2, 14, "TO CLEAR JEWELS.", STONE);
 }
 
+static void draw_score_and_time(void) {
+    uint16_t seconds = game.rules.mode == TIME_ATTACK ? TIME_LIMIT - game.time : game.time;
+    unsigned_at(11, 8, game.score, 8, HUD);
+    time_at(12, 10, seconds, game.rules.mode == TIME_ATTACK && seconds <= 60u ? RUBY : HUD);
+}
+
 static void board(uint8_t frame) {
     uint8_t i = 0, x, y, gem, k;
     int8_t bottom = game_bottom();
@@ -198,7 +204,6 @@ static void board(uint8_t frame) {
     uint8_t textured = game.rules.backdrop == TEMPLE;
     uint8_t label = scene ? HUD : STONE;
     const char *mode = modes[game.rules.mode];
-    uint16_t seconds = (game.rules.mode == TIME_ATTACK) ? TIME_LIMIT - game.time : game.time;
 
     print_at(2, 1, "COLUMNS", HUD);
     print_at(W - (uint8_t)strlen(mode), 1, mode, label);
@@ -228,9 +233,8 @@ static void board(uint8_t frame) {
     for (i = 0; i != PIECE_SIZE; ++i) draw_jewel(16, 3u + i, game.next.gems[i], frame);
     rule(11, 18, 6);
     print_at(11, 7, "SCORE", label);
-    unsigned_at(11, 8, game.score, 8, HUD);
     print_at(11, 9, "TIME", label);
-    time_at(12, 10, seconds, game.rules.mode == TIME_ATTACK && seconds <= 60u ? RUBY : HUD);
+    draw_score_and_time();
     print_at(11, 12, "LEVEL", label);
     unsigned_at(17, 12, game.level, 2, HUD);
     print_at(11, 13, "GEMS", label);
@@ -302,18 +306,31 @@ static void compose(uint8_t frame) {
 
 void columns_write_map_byte(uint8_t *address, uint8_t value) NONBANKED PRESERVES_REGS(b, c);
 
-static void update_map(uint8_t *visible, const uint8_t *new_map) {
-    uint8_t x, y, value;
-    uint8_t *row = (uint8_t *)0x9800u;
-    for (y = 0; y != H; ++y, row += 32u) {
-        for (x = 0; x != W; ++x, ++visible) {
-            value = *new_map++;
-            if (*visible != value) {
-                columns_write_map_byte(row + x, value);
-                *visible = value;
-            }
+static void update_map_row(uint8_t *row, uint8_t *visible, const uint8_t *new_map, uint8_t width) {
+    for (; width; --width, ++row, ++visible) {
+        uint8_t value = *new_map++;
+        if (*visible != value) {
+            columns_write_map_byte(row, value);
+            *visible = value;
         }
     }
+}
+
+static void update_map(uint8_t *visible, const uint8_t *new_map) {
+    uint8_t y;
+    uint8_t *row = (uint8_t *)0x9800u;
+    for (y = 0; y != H; ++y, row += 32u, visible += W, new_map += W) {
+        update_map_row(row, visible, new_map, W);
+    }
+}
+
+static void update_hud_row(uint8_t x, uint8_t y, uint8_t width) {
+    uint8_t *row = (uint8_t *)0x9800u + (uint16_t)y * 32u + x;
+    uint16_t offset = (uint16_t)y * W + x;
+    VBK_REG = 1;
+    update_map_row(row, visible_colors + offset, colors + offset, width);
+    VBK_REG = 0;
+    update_map_row(row, visible_art + offset, art + offset, width);
 }
 
 static void move_piece(uint8_t frame) {
@@ -379,6 +396,13 @@ void view_present(uint8_t redraw, uint8_t frame) BANKED {
     uint8_t refresh = changed || (scene && level != renderer.shown_level);
 
     if (!redraw && !changed) {
+        move_piece(frame);
+        return;
+    }
+    if (redraw == REDRAW_SCORE_AND_TIME && !refresh) {
+        draw_score_and_time();
+        update_hud_row(11, 8, 8);
+        update_hud_row(12, 10, 7);
         move_piece(frame);
         return;
     }
