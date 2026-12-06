@@ -1,0 +1,32 @@
+{
+  "_resourceType": "scene",
+  "id": "12f07015-0a42-504a-8d39-3f689e13ad3a",
+  "_index": 0,
+  "type": "COLUMNS",
+  "name": "Columns",
+  "symbol": "scene_start",
+  "x": 0,
+  "y": 0,
+  "width": 20,
+  "height": 18,
+  "backgroundId": "1e5f9d6a-bdbc-43e6-8c34-22f5bb5dea05",
+  "tilesetId": "",
+  "colorModeOverride": "none",
+  "paletteIds": [
+    "fc5a93f9-fea9-5c28-8254-3af27079f3fc",
+    "bbfc187b-08b4-567f-a2e5-65a0469f271e",
+    "c807d2dd-bf3b-5a98-a8c1-0295d8f15524",
+    "ad80f7e0-461f-548d-8fb8-d2f4c410a9f6",
+    "22d1b145-fc0b-5646-ab26-03c45517989e",
+    "e55f7d37-6f8f-533f-8a4b-c55b78c882c0",
+    "9478d380-b49e-5945-8e7e-1af03ba52789",
+    "d001f4da-c1e8-578f-b271-e317fed17847"
+  ],
+  "spritePaletteIds": [],
+  "autoFadeSpeed": null,
+  "script": [],
+  "playerHit1Script": [],
+  "playerHit2Script": [],
+  "playerHit3Script": [],
+  "collisions": "00ff+0069+"
+}

@@ -1,0 +1,35 @@
+--- interrupt_timer.s
++++ interrupt_timer.s
+@@ -1,18 +1,30 @@
+         .include        "global.s"
+ 
+-        .globl  _music_play_isr, _SIO_update
++        .globl  _music_play_isr, _SIO_update, _columns_pcm_isr
+ 
+         .area   _HEADER_TIMER (ABS)
+ 
+         .org    0x50            ; TIM
+ 
+-        ei
+         jp      .timer_ISR
+ 
+         .area   _HOME
+ 
+ .timer_ISR::
+         push af
++        ldh a, (0x70)          ; CGB WRAM bank 2 is reserved for Columns
++        and #0x07
++        cp #2
++        jr nz, 1$
++        push hl
++        push de
++        call _columns_pcm_isr
++        pop de
++        pop hl
++        pop af
++        reti
++1$:
++        ei
+         push hl
+         push bc
+         push de

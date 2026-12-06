@@ -1,0 +1,8 @@
+.DS_Store
+__pycache__/
+Columns/build/*
+!Columns/build/columns.gbc
+Columns/save-states/
+*.ram
+*.sav
+*.state
