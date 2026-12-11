@@ -43,3 +43,7 @@ The build includes native score data and background tiles. With Pillow installed
 The original Columns browser game was created by J.C. Fields. This port is based on upstream commit `8c6f90c`. [Original Columns repository](https://github.com/jcfieldsdev/columns) · [Upstream commit](https://github.com/jcfieldsdev/columns/tree/8c6f90c6e82362e9dc70ea1c20b534c1d1188316) · [MIT license and copyright notice](LICENSE)
 
 The soundtrack and in-game background imagery come from SEGA’s Phantasy Star. The native score data and playback code come from RetroConversionMan’s Phantasy Star GBC port at commit `6e7cf7e`. [Phantasy Star GBC audio sources](https://github.com/RetroConversionMan/Phantasy-Star-GBC/tree/6e7cf7ee0e7a435286ae47c40a311db6f8328a18/current-project/src)
+
+## More games
+
+Find more AI-assisted games and retro console ports on [VibeGameFinder](https://vibegamefinder.com/).
