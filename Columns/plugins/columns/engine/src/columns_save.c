@@ -34,13 +34,42 @@ static uint16_t checksum(volatile const uint8_t *data, uint16_t size) {
     return (uint16_t)b << 8u | a;
 }
 
+static uint8_t valid_options(const volatile Options *o, uint8_t version) {
+    return o->mode < GAME_MODES && o->colors >= MIN_COLORS && o->colors < MIN_COLORS + COLOR_CHOICES &&
+           o->level && o->level <= MAX_LEVEL && o->height <= MAX_HEIGHT && o->ghost <= 1u &&
+           (version == SAVE_VERSION_BEFORE_MEDIA_RESTORE ||
+            (o->backdrop <= SCENES && MUSIC_SELECTION(*o) <= TRACK_OFF));
+}
+
+/* A valid checksum alone cannot catch a zeroed set of rules written by
+   older Retry code, or a 00 -> FF substitution in a Fletcher sum. */
+static uint8_t valid_data(const volatile SavedData *data, uint8_t version) {
+    const volatile Game *g = &data->suspended;
+    uint8_t i;
+    if (!valid_options(&data->options, version) || data->has_game > 1u) return 0;
+    if (!data->has_game) return 1;
+    if (!valid_options(&g->rules, version) || g->level < g->rules.level || g->level > MAX_LEVEL ||
+        (uint8_t)g->x >= COLS || g->y < -(int8_t)PIECE_SIZE || g->y > (int8_t)(ROWS - PIECE_SIZE) ||
+        g->phase >= ENDED || g->delay > INTERPIECE_DELAY || !g->random ||
+        (g->rules.mode == TIME_ATTACK && g->time >= TIME_LIMIT)) return 0;
+    for (i = 0; i != PIECE_SIZE; ++i) {
+        if (!g->piece.gems[i] || g->piece.gems[i] > MAGIC ||
+            !g->next.gems[i] || g->next.gems[i] > MAGIC) return 0;
+    }
+    for (i = 0; i != CELLS; ++i) {
+        if (g->well[i] > MAGIC || g->marked[i] > 1u) return 0;
+    }
+    return 1;
+}
+
 static uint8_t valid(volatile const uint8_t *slot) {
     uint16_t sum;
     if (slot[0] != SAVE_TAG || slot[3] != (uint8_t)~slot[2]) return 0;
     if (slot[1] != SAVE_VERSION && slot[1] != SAVE_VERSION_BEFORE_MEDIA_RESTORE) return 0;
     sum = checksum(slot + 1u, 3u + sizeof(saved));
     return slot[HEADER_SIZE - 2u + sizeof(saved)] == (uint8_t)sum &&
-           slot[HEADER_SIZE - 1u + sizeof(saved)] == (uint8_t)(sum >> 8u);
+           slot[HEADER_SIZE - 1u + sizeof(saved)] == (uint8_t)(sum >> 8u) &&
+           valid_data((const volatile SavedData *)(slot + 4u), slot[1]);
 }
 
 static void restore_media(Options *options) {

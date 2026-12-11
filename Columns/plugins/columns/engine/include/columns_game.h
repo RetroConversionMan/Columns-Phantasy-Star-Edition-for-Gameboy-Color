@@ -16,6 +16,9 @@
 #define SCORE_ROWS 5u
 #define TIME_LIMIT 300u
 #define MAX_SCORE 99999999ul
+#define MAX_HEIGHT 10u
+#define FLASH_MIN_HEIGHT 2u
+#define INTERPIECE_DELAY 15u
 
 enum Mode { STANDARD, FLASH, TIME_ATTACK };
 enum Jewel { EMPTY, RUBY, SAPPHIRE, AMBER, EMERALD, AMETHYST, CITRINE, MAGIC };
@@ -26,6 +29,10 @@ enum Sound { QUIET, MOVE_SOUND, ROTATE_SOUND, LOCK_SOUND, CLEAR_SOUND, SELECT_SO
 typedef struct {
     uint8_t mode, colors, level, height, ghost, backdrop, sound;
 } Options;
+
+/* Flash has a minimum stack, but browsing it must not change the player's
+   chosen height for the other modes. */
+#define START_HEIGHT(o) (((o).mode == FLASH && (o).height < FLASH_MIN_HEIGHT) ? FLASH_MIN_HEIGHT : (o).height)
 
 typedef struct {
     uint8_t gems[PIECE_SIZE];
@@ -46,8 +53,10 @@ typedef struct {
 extern __at(GAME_WRAM) Game game;
 
 void game_new(const Options *rules, uint16_t seed) BANKED;
-void game_tick(uint8_t moves, uint8_t elapsed_frames) BANKED;
+/* Return the top cell of a newly locked piece, or CELLS if none locked. */
+uint8_t game_tick(uint8_t moves, uint8_t elapsed_frames) BANKED;
 uint8_t game_interval(void) BANKED;
+uint8_t game_progress(void) BANKED;
 int8_t game_bottom(void) BANKED;
 void game_sound(uint8_t sound) BANKED;
 

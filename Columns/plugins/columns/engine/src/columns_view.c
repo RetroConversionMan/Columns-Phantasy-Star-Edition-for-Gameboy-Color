@@ -18,20 +18,28 @@
 #define FLASH_INDEX ((ROWS - 1u) * COLS + COLS / 2u)
 
 static const char * const modes[] = { "STANDARD", "FLASH", "TIME ATTACK" };
+static const char * const locations[MAX_LEVEL] = {
+    "PALMA", "CITY", "VILLAGE", "CAVE", "MEDUSA", "COAST",
+    "MOTAVIA", "PORT", "DEZORIS", "CORONA", "LASSIC", "PRISM"
+};
+static const uint8_t planet_colors[MAX_LEVEL] = {
+    EMERALD, SAPPHIRE, EMERALD, AMETHYST, CITRINE, SAPPHIRE,
+    AMBER, SAPPHIRE, SAPPHIRE, RUBY, AMETHYST, EMERALD
+};
 static const char * const themes[] = { "TEMPLE", "DUSK", "SCENES" };
 static const char * const music_labels[] = {
     "AUTO", "TITLE", "INTRO", "TOWN", "SHOP", "PALMA", "BATTLE", "CAVE", "CHURCH",
     "VEHICLE", "STORY", "MOTAVIA", "BOSS DNGN", "VILLAGE", "DEZORIS", "MEDUSA TWR",
     "LASSIC", "DARK FALZ", "GAME OVER", "ENDING", "OFF"
 };
-static const uint16_t hud_palette[] = { INK, RGB(8, 10, 17), RGB(22, 16, 8), RGB(31, 27, 19) };
-static const uint16_t ghost_outline[] = { 0, INK, RGB(21, 24, 27), RGB(24, 26, 28) };
+static const uint16_t hud_palette[] = { INK, RGB(13, 7, 4), RGB(28, 18, 5), RGB(31, 29, 22) };
+static const uint16_t ghost_outline[] = { 0, INK, RGB(19, 23, 27), RGB(24, 26, 28) };
 static const uint16_t gems[] = {
-    INK, RGB(15, 4, 8),  RGB(27, 8, 13), RGB(31, 19, 20),
-    INK, RGB(6, 9, 19),  RGB(9, 19, 29), RGB(20, 28, 31),
+    INK, RGB(16, 3, 7),  RGB(30, 6, 11), RGB(31, 22, 23),
+    INK, RGB(5, 9, 21),  RGB(7, 17, 31), RGB(19, 27, 31),
     INK, RGB(16, 12, 4), RGB(29, 23, 5), RGB(31, 31, 18),
-    INK, RGB(4, 14, 13), RGB(6, 22, 15), RGB(18, 31, 23),
-    INK, RGB(11, 6, 19), RGB(20, 12, 27), RGB(29, 22, 31),
+    INK, RGB(3, 13, 10), RGB(4, 26, 14), RGB(21, 31, 23),
+    INK, RGB(13, 5, 20), RGB(23, 11, 30), RGB(31, 23, 31),
     INK, RGB(17, 8, 4),  RGB(30, 14, 5), RGB(31, 24, 13),
 };
 static const uint16_t stone_palettes[MAX_LEVEL][4] = {
@@ -54,7 +62,7 @@ static __at(MAP_WRAM + MAP_SIZE) uint8_t colors[MAP_SIZE];
 static __at(MAP_WRAM + 2 * MAP_SIZE) uint8_t visible_art[MAP_SIZE];
 static __at(MAP_WRAM + 3 * MAP_SIZE) uint8_t visible_colors[MAP_SIZE];
 typedef char gameplay_tiles_must_fit_below_title[(TILE_COUNT <= 128u) ? 1 : -1];
-typedef char maps_must_fit_wram[(4u * MAP_SIZE <= VIEW_WRAM - MAP_WRAM) ? 1 : -1];
+typedef char maps_must_fit_wram[(4u * MAP_SIZE <= RUNTIME_WRAM - MAP_WRAM) ? 1 : -1];
 static __at(RENDER_WRAM) struct {
     uint8_t shown_screen, shown_level, sprite_gems[PIECE_SIZE];
     char number[9];
@@ -118,7 +126,10 @@ static void page(const char *label, const char *footer) {
     frame_box(0, 0, 19, 16);
     print_at(2, 2, label, HUD);
     rule(2, 17, 3);
-    if (footer) print_at(2, 17, footer, STONE);
+    put(8, 0, TILE_RUBY, RUBY);
+    put(9, 0, TILE_AMBER, SAPPHIRE);
+    put(10, 0, TILE_RUBY, EMERALD);
+    if (footer) print_at(2, 17, footer, SAPPHIRE);
 }
 
 static void draw_jewel(uint8_t x, uint8_t y, uint8_t gem, uint8_t frame) {
@@ -137,17 +148,18 @@ static void options(void) {
     static const char * const labels[] = { "MODE", "COLORS", "LEVEL", "HEIGHT", "GHOST", "THEME", "SOUND", "MUSIC" };
 
     page("NEW GAME", "B BACK  LR EDIT");
-    for (i = 0; i != 8; ++i) print_at(3, 5u + i, labels[i], STONE);
-    print_right(18, 5, modes[o->mode], HUD);
+    for (i = 0; i != 8; ++i) print_at(2, 5u + i, labels[i], i == view.cursor ? AMBER : SAPPHIRE);
+    print_right(17, 5, modes[o->mode], HUD);
     unsigned_at(16, 6, o->colors, 2, HUD);
     unsigned_at(16, 7, o->level, 2, HUD);
-    unsigned_at(16, 8, o->height, 2, HUD);
+    unsigned_at(16, 8, START_HEIGHT(*o), 2, HUD);
     print_at(15, 9, o->ghost ? " ON" : "OFF", HUD);
     print_right(17, 10, themes[o->backdrop], HUD);
     print_at(15, 11, o->sound & SOUND_ENABLED ? " ON" : "OFF", HUD);
     print_right(17, 12, music_labels[MUSIC_SELECTION(*o)], HUD);
     rule(2, 17, 13);
-    print_at(4, 14, "START GAME", HUD);
+    if (saved.has_game) print_at(4, 14, "REPLACE SAVE", view.cursor == 8u ? AMBER : RUBY);
+    else print_at(5, 14, "START GAME", view.cursor == 8u ? AMBER : EMERALD);
     put(1, view.cursor == 8u ? 14 : 5u + view.cursor, TILE_POINTER, HUD);
 }
 
@@ -155,7 +167,7 @@ static void records(void) {
     uint8_t i;
     char name[4];
     const Record *row = saved.records[view.record_mode][view.record_colors - MIN_COLORS];
-    page("RECORDS", "B BACK  D-PAD");
+    page("RECORDS", "B BACK  LR COLOR");
     print_at(2, 5, modes[view.record_mode], HUD);
     put(14, 5, '0' + view.record_colors - ' ', HUD);
     print_at(15, 5, "COL", STONE);
@@ -178,7 +190,21 @@ static void records(void) {
 }
 
 static void controls(void) {
-    page("CONTROLS", "B BACK");
+    if (view.cursor) {
+        page("HOW TO PLAY", "B BACK  A KEYS");
+        put(2, 5, TILE_MAGIC, AMBER);
+        print_at(4, 5, "MAGIC COLUMN", AMBER);
+        print_at(2, 6, "CLEARS THE COLOR", HUD);
+        print_at(2, 7, "IT LANDS ON.", HUD);
+        put(2, 9, TILE_MARKED_RUBY, RUBY);
+        print_at(4, 9, "FLASH", RUBY);
+        print_at(2, 10, "CLEAR THE MARKED", HUD);
+        print_at(2, 11, "JEWEL TO WIN.", HUD);
+        print_at(2, 13, "TIME ATTACK", SAPPHIRE);
+        print_at(2, 14, "SCORE IN 5 MIN.", HUD);
+        return;
+    }
+    page("CONTROLS", "B BACK  A RULES");
     print_at(2, 5, "LEFT/RIGHT  MOVE", HUD);
     print_at(2, 6, "DOWN   SOFT DROP", HUD);
     print_at(2, 7, "B      HARD DROP", HUD);
@@ -197,25 +223,30 @@ static void draw_score_and_time(void) {
 }
 
 static void board(uint8_t frame) {
-    uint8_t i = 0, x, y, gem, k;
-    int8_t bottom = game_bottom();
-    uint8_t ghost = game.rules.ghost && game.phase == FALLING;
+    uint8_t i = 0, x, y, gem;
     uint8_t scene = game.rules.backdrop == SCENES;
     uint8_t textured = game.rules.backdrop == TEMPLE;
-    uint8_t label = scene ? HUD : STONE;
-    const char *mode = modes[game.rules.mode];
+    uint8_t progress = game_progress();
+    uint8_t destination = game.level - 1u;
+    uint8_t planet = TILE_ORBIT;
 
-    print_at(2, 1, "COLUMNS", HUD);
-    print_at(W - (uint8_t)strlen(mode), 1, mode, label);
-    rule(0, 19, 2);
-    frame_box(1, 3, 9, 17);
+    /* The three entry rows show the actual piece, even while it is above
+       the playable 7 x 13 well. The dotted line marks the stack limit. */
+    frame_box(1, 0, 9, 17);
+    for (x = BOARD_X; x != BOARD_X + COLS; ++x) put(x, 3, TILE_GATE, SAPPHIRE);
+    put(1, 3, TILE_NOTCH, HUD);
+    put(9, 3, TILE_NOTCH, HUD | S_FLIPX);
+    for (y = 0; y != 3; ++y) {
+        for (x = 10; x != 13; ++x) put(x, y, planet++, planet_colors[destination]);
+    }
+    print_at(13, 1, locations[destination], HUD);
     for (y = BOARD_Y; y != BOARD_Y + ROWS; ++y) {
         for (x = BOARD_X; x != BOARD_X + COLS; ++x, ++i) {
             gem = game.well[i];
             if (i == FLASH_INDEX && gem && game.rules.mode == FLASH && !game.target_cleared && !(frame & 16u)) {
                 put(x, y, TILE_MARKED_RUBY + gem - RUBY, gem);
-            } else if (gem && game.marked[i] && game.phase == CLEARING && (game.delay & 2u)) {
-                put(x, y, TILE_SPARK, HUD);
+            } else if (gem && game.marked[i] && game.phase == CLEARING) {
+                put(x, y, game.delay > 4u ? TILE_SPARK : TILE_STAR, HUD);
             } else if (gem) {
                 draw_jewel(x, y, gem, frame);
             } else if (!scene) {
@@ -223,49 +254,54 @@ static void board(uint8_t frame) {
             }
         }
     }
-    if (ghost && !scene) {
-        x = BOARD_X + game.x;
-        for (k = 0; k != PIECE_SIZE; ++k) {
-            if (bottom + k >= 0) put(x, BOARD_Y + bottom + k, textured ? TILE_GHOST : TILE_GHOST_PLAIN, STONE);
-        }
-    }
-    print_at(11, 4, "NEXT", label);
+    print_at(11, 4, "NEXT", SAPPHIRE);
     for (i = 0; i != PIECE_SIZE; ++i) draw_jewel(16, 3u + i, game.next.gems[i], frame);
     rule(11, 18, 6);
-    print_at(11, 7, "SCORE", label);
-    print_at(11, 9, "TIME", label);
+    put(11, 6, TILE_STAR, HUD);
+    put(18, 6, TILE_STAR, HUD);
+    print_at(11, 7, "SCORE", SAPPHIRE);
+    print_at(11, 9, "TIME", SAPPHIRE);
     draw_score_and_time();
-    print_at(11, 12, "LEVEL", label);
+    print_at(11, 12, "LEVEL", SAPPHIRE);
     unsigned_at(17, 12, game.level, 2, HUD);
-    print_at(11, 13, "GEMS", label);
-    unsigned_at(15, 13, game.jewels, 4, HUD);
-    rule(11, 18, 14);
-    if (game.phase == CLEARING || game.phase == SETTLING) {
-        print_at(11, 15, "CHAIN", label);
+    print_at(11, 13, "GEMS", SAPPHIRE);
+    unsigned_at(15, 13, game.jewels, game.jewels > 9999u ? 5 : 4, HUD);
+    for (i = 0; i != 8; ++i) {
+        put(11u + i, 14, i < progress ? TILE_BAR_FULL : TILE_BAR_EMPTY, i < progress ? AMBER : SAPPHIRE);
+    }
+    if (game.phase == CLEARING || game.phase == SETTLING ||
+        (game.chain && game.rules.mode != FLASH)) {
+        print_at(11, 15, game.phase == FALLING ? "LAST X" : "CHAIN", AMBER);
         unsigned_at(17, 15, game.chain, 2, HUD);
         unsigned_at(12, 16, game.bonus, 7, HUD);
         put(11, 16, '+' - ' ', HUD);
     } else if (game.rules.mode == FLASH) {
-        print_at(11, 16, "CLEAR", label);
-        print_at(11, 17, "TARGET", HUD);
+        print_at(11, 16, "CLEAR   ", SAPPHIRE);
+        gem = game.well[FLASH_INDEX];
+        if (gem) put(17, 16, TILE_MARKED_RUBY + gem - RUBY, gem);
+    } else {
+        print_at(11, 16, game.rules.mode == STANDARD ? "STANDARD" : "TIME ATK", SAPPHIRE);
     }
 }
 
 static void pause_screen(void) {
     page("PAUSED", "START RESUME");
+    print_at(2, 4, modes[game.rules.mode], SAPPHIRE);
     print_at(2, 6, "SCORE", STONE);
     unsigned_at(10, 6, game.score, 8, HUD);
+    print_at(2, 7, "GEMS", STONE);
+    unsigned_at(13, 7, game.jewels, 5, HUD);
     print_at(2, 8, "LEVEL", STONE);
     unsigned_at(16, 8, game.level, 2, HUD);
     rule(2, 17, 10);
-    print_at(2, 12, "A      RESUME", HUD);
+    print_at(2, 12, "A      RESUME", EMERALD);
     print_at(2, 14, "SEL/B  SAVE MENU", HUD);
 }
 
 static void results(void) {
     uint8_t i;
     static const char * const labels[] = { "", "STACK FULL", "TARGET CLEARED", "TIME UP" };
-    page(labels[game.result], view.editing ? "START SAVE" : "A RETRY  B MENU");
+    page(labels[game.result], view.editing ? "START SAVE B SKIP" : "A RETRY  B MENU");
     print_at(2, 5, "SCORE", STONE);
     unsigned_at(10, 5, game.score, 8, HUD);
     print_at(2, 7, "TIME", STONE);
@@ -306,31 +342,59 @@ static void compose(uint8_t frame) {
 
 void columns_write_map_byte(uint8_t *address, uint8_t value) NONBANKED PRESERVES_REGS(b, c);
 
-static void update_map_row(uint8_t *row, uint8_t *visible, const uint8_t *new_map, uint8_t width) {
-    for (; width; --width, ++row, ++visible) {
-        uint8_t value = *new_map++;
-        if (*visible != value) {
-            columns_write_map_byte(row, value);
-            *visible = value;
+/* Keep the VRAM bank and tile of a changed cell together. Painting an
+   entire plane first briefly showed scenery tiles in the jewel palette. */
+static void update_span(uint8_t x, uint8_t y, uint8_t width) {
+    uint8_t *row = (uint8_t *)0x9800u + (uint16_t)y * 32u + x;
+    uint16_t i = (uint16_t)y * W + x;
+    for (; width; --width, ++i, ++row) {
+        if (visible_colors[i] != colors[i]) {
+            VBK_REG = 1;
+            columns_write_map_byte(row, colors[i]);
+            VBK_REG = 0;
+            visible_colors[i] = colors[i];
+        }
+        if (visible_art[i] != art[i]) {
+            columns_write_map_byte(row, art[i]);
+            visible_art[i] = art[i];
         }
     }
 }
 
-static void update_map(uint8_t *visible, const uint8_t *new_map) {
-    uint8_t y;
-    uint8_t *row = (uint8_t *)0x9800u;
-    for (y = 0; y != H; ++y, row += 32u, visible += W, new_map += W) {
-        update_map_row(row, visible, new_map, W);
+/* Sample the current phase, so a missed frame can never skip a whole blink. */
+static void animate_board(uint8_t frame) {
+    if (game.rules.mode == FLASH && !game.target_cleared) {
+        uint8_t gem = game.well[FLASH_INDEX];
+        uint8_t tile = (frame & 16u ? TILE_RUBY : TILE_MARKED_RUBY) + gem - RUBY;
+        if (gem && art[16u * W + 5u] != tile) {
+            art[16u * W + 5u] = tile;
+            update_span(5, 16, 1);
+        }
+    }
+    if (game.next.gems[0] == MAGIC) {
+        uint8_t color = 1u + ((frame >> 3u) % 6u);
+        if (colors[3u * W + 16u] != color) {
+            for (uint8_t y = 3; y != 6; ++y) {
+                colors[y * W + 16u] = color;
+                update_span(16, y, 1);
+            }
+        }
     }
 }
 
-static void update_hud_row(uint8_t x, uint8_t y, uint8_t width) {
-    uint8_t *row = (uint8_t *)0x9800u + (uint16_t)y * 32u + x;
-    uint16_t offset = (uint16_t)y * W + x;
-    VBK_REG = 1;
-    update_map_row(row, visible_colors + offset, colors + offset, width);
-    VBK_REG = 0;
-    update_map_row(row, visible_art + offset, art + offset, width);
+/* Snap the same three sprites to their landing cells before the SRAM copy
+   and board repaint. Resolve may already have selected the next piece. */
+void view_lock(uint8_t cell, uint8_t frame) BANKED {
+    uint8_t left = (BOARD_X + cell % COLS) * 8u + 8u;
+    uint8_t top = (BOARD_Y + cell / COLS) * 8u + 16u;
+    for (uint8_t i = 0; i != PIECE_SIZE; ++i, cell += COLS, top += 8u) {
+        uint8_t gem = game.well[cell];
+        renderer.sprite_gems[i] = gem;
+        set_sprite_tile(i, TILE_RUBY + gem - RUBY);
+        set_sprite_prop(i, gem == MAGIC ? (frame >> 3u) % 6u : gem - RUBY);
+        move_sprite(i, left, top);
+        move_sprite(i + PIECE_SIZE, 0, 0);
+    }
 }
 
 static void move_piece(uint8_t frame) {
@@ -356,11 +420,13 @@ static void move_piece(uint8_t frame) {
             renderer.sprite_gems[i] = gem;
         }
         set_sprite_prop(i, palette);
-        move_sprite(i, left, top >= BOARD_Y * 8 ? top + 16 : 0);
+        move_sprite(i, left, top + 16);
     }
-    if (game.rules.backdrop == SCENES && game.rules.ghost) {
+    if (game.rules.ghost) {
         for (i = 0; i != PIECE_SIZE; ++i, ++bottom) {
-            if (bottom >= 0) move_sprite(i + PIECE_SIZE, left, (BOARD_Y + bottom) * 8u + 16u);
+            if (bottom >= 0 && bottom >= game.y + (int8_t)PIECE_SIZE + (offset != 0)) {
+                move_sprite(i + PIECE_SIZE, left, (BOARD_Y + bottom) * 8u + 16u);
+            }
         }
     }
 }
@@ -395,14 +461,13 @@ void view_present(uint8_t redraw, uint8_t frame) BANKED {
     uint8_t scene = view.screen == BOARD && game.rules.backdrop == SCENES;
     uint8_t refresh = changed || (scene && level != renderer.shown_level);
 
-    if (!redraw && !changed) {
-        move_piece(frame);
-        return;
-    }
-    if (redraw == REDRAW_SCORE_AND_TIME && !refresh) {
-        draw_score_and_time();
-        update_hud_row(11, 8, 8);
-        update_hud_row(12, 10, 7);
+    if (redraw != REDRAW_ALL && !refresh) {
+        if (redraw == REDRAW_SCORE_AND_TIME) {
+            draw_score_and_time();
+            update_span(11, 8, 8);
+            update_span(12, 10, 7);
+        }
+        if (view.screen == BOARD) animate_board(frame);
         move_piece(frame);
         return;
     }
@@ -427,10 +492,7 @@ void view_present(uint8_t redraw, uint8_t frame) BANKED {
         memcpy(visible_colors, colors, MAP_SIZE);
         renderer.shown_screen = view.screen;
     } else {
-        VBK_REG = 1;
-        update_map(visible_colors, colors);
-        VBK_REG = 0;
-        update_map(visible_art, art);
+        for (uint8_t y = 0; y != H; ++y) update_span(0, y, W);
     }
     if (changed || level != renderer.shown_level) {
         if (!scene && view.screen != TITLE) {
@@ -442,5 +504,8 @@ void view_present(uint8_t redraw, uint8_t frame) BANKED {
     }
     /* Keep the falling sprites visible until the locked jewels are in VRAM. */
     move_piece(frame);
-    if (refresh) DISPLAY_ON;
+    if (refresh) {
+        refresh_OAM();
+        DISPLAY_ON;
+    }
 }

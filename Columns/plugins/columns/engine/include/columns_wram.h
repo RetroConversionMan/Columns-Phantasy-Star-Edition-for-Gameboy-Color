@@ -7,6 +7,7 @@
 #define SAVE_WRAM 0xD100
 #define MAP_WRAM 0xD500
 /* Leave $DAA0-$DBFF available to the GBDK bank-call and tile-map helpers. */
+#define RUNTIME_WRAM 0xDAA0
 #define VIEW_WRAM 0xDC00
 #define RENDER_WRAM 0xDC20
 #define INPUT_WRAM 0xDC40

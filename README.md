@@ -2,13 +2,17 @@
 
 A fan-made Game Boy Color port of J.C. Fields’s Columns, themed around Phantasy Star. Download [columns.gbc](Columns/build/columns.gbc) and open it in a Game Boy Color emulator such as SameBoy.
 
-The cartridge has the original 7×13 well, six jewel types, next-piece preview, optional ghost, chains, magic jewels, and all 12 starting levels. Starting height can be set from 0 to 10. Flash mode starts with at least two rows.
+The cartridge has the original 7×13 well, six jewel types, next-piece preview, optional ghost, chains, magic jewels, and all 12 starting levels. The three rows above the dotted line show the whole incoming piece before it enters the well. The bar below **Gems** fills as you approach the next level. **Last X** shows the length of the last chain and the points it earned until the next piece lands.
+
+Starting height can be set from 0 to 10. Flash uses at least two rows. Browsing through Flash keeps your chosen height for Standard and Time Attack.
 
 - **Standard** ends when the well fills. Clear more jewels to raise the level and speed.
 - **Flash** ends when you remove the blinking jewel at the bottom center. The records rank clears by time.
 - **Time Attack** gives you five minutes to set a score. The timer stops while paused.
 
-Five records per mode and color count are stored in battery-backed SRAM. On a qualifying result, use Up/Down to pick letters and Start to save your initials. The game saves after each settled piece. Start pauses and saves the exact position. From the pause screen, press Select or B to return to the menu and choose **Continue** to resume later. **New Game** replaces the saved run when you start it.
+In Standard, a rare column of three color-changing stars can appear once the run is over five minutes long and you reach level 4 or higher. Land it on a jewel to clear every jewel of that color. Land it on the bare floor for a 10,000-point bonus. Press **A** on the Controls screen to see the rules.
+
+Five records per mode and color count are stored in battery-backed SRAM. On a qualifying result, use Up/Down to pick letters and Start to save your initials. The game saves after each settled piece. Start pauses and saves the exact position. From the pause screen, press Select or B to return to the menu and choose **Continue** to resume later. **New Game** replaces the saved run when you start it. **Retry** uses the original starting settings of the run you just finished. Earlier battery saves are supported. If the newest slot is damaged, the game tries the previous valid slot.
 
 The handheld uses original jewel and interface tiles with Game Boy sound effects. The **Scenes** theme uses twelve backgrounds from the supplied Phantasy Star captures, one for each level. The **Temple** and **Dusk** themes are also available. The first time an older save opens in this build, it switches to **Scenes** and enables music. Later theme and sound choices are saved normally. Clear points count each unique jewel once per chain wave. The magic jewel's bottom bonus is awarded once.
 

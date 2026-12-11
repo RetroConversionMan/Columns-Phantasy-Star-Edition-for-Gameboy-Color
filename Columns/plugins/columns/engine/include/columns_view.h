@@ -15,6 +15,7 @@ typedef struct {
 extern __at(VIEW_WRAM) Interface view;
 
 void view_init(void) BANKED;
+void view_lock(uint8_t cell, uint8_t frame) BANKED;
 void view_present(uint8_t redraw, uint8_t frame) BANKED;
 
 #endif

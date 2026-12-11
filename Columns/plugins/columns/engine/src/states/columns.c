@@ -24,6 +24,10 @@ static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 static void change_screen(uint8_t screen) {
     view.screen = screen;
     view.cursor = 0;
+    if (screen == BOARD) {
+        input_state.previous_direction = 0;
+        input_state.repeat = input_state.down_repeat = 0;
+    }
     game_sound(SELECT_SOUND);
 }
 
@@ -63,7 +67,10 @@ static uint8_t navigate(uint8_t input, uint8_t rows) {
 }
 
 static uint8_t title_input(uint8_t pressed) {
-    if (navigate(pressed, TITLE_ROWS)) return 1;
+    if (navigate(pressed, TITLE_ROWS)) {
+        if (view.cursor == 1u && !saved.has_game) view.cursor = (pressed & J_DOWN) ? 2 : 0;
+        return 1;
+    }
     if (!(pressed & (J_A | J_START))) return 0;
 
     switch (view.cursor) {
@@ -74,6 +81,7 @@ static uint8_t title_input(uint8_t pressed) {
         case 1:
             if (!saved.has_game) return 0;
             game = saved.suspended;
+            view.options = game.rules;
             change_screen(BOARD);
             break;
         case 2:
@@ -102,11 +110,11 @@ static uint8_t options_input(uint8_t pressed) {
     switch (view.cursor) {
         case 0:
             options->mode = cycle(options->mode, delta, STANDARD, TIME_ATTACK);
-            if (options->mode == FLASH && options->height < 2u) options->height = 2;
             break;
         case 1: options->colors = cycle(options->colors, delta, MIN_COLORS, MIN_COLORS + COLOR_CHOICES - 1u); break;
         case 2: options->level = cycle(options->level, delta, 1, MAX_LEVEL); break;
-        case 3: options->height = cycle(options->height, delta, options->mode == FLASH ? 2 : 0, 10); break;
+        case 3: options->height = cycle(START_HEIGHT(*options), delta,
+                                      options->mode == FLASH ? FLASH_MIN_HEIGHT : 0, MAX_HEIGHT); break;
         case 4: options->ghost ^= 1u; break;
         case 5: options->backdrop = cycle(options->backdrop, delta, TEMPLE, SCENES); break;
         case 6: options->sound ^= SOUND_ENABLED; break;
@@ -186,8 +194,7 @@ static uint8_t board_frame(uint8_t held, uint8_t pressed) {
     uint16_t old_time = game.time;
     uint8_t old_phase = game.phase;
     uint8_t old_delay = game.delay;
-    uint8_t old_x = game.x;
-    Piece old_piece = game.piece;
+    uint8_t locked;
 
     if (pressed & J_START) {
         suspend_game();
@@ -195,23 +202,23 @@ static uint8_t board_frame(uint8_t held, uint8_t pressed) {
         return 1;
     }
 
-    game_tick(board_input(held, pressed), input_state.elapsed_frames);
+    locked = game_tick(board_input(held, pressed), input_state.elapsed_frames);
+    if (locked < CELLS) {
+        view_lock(locked, input_state.frame);
+        input_state.previous_direction = input_state.down_repeat = 0;
+    }
     if (game.phase == ENDED) {
         game_ended();
         return 1;
     }
-    if (game.phase == FALLING && game.delay == 15u) {
+    if (game.phase == FALLING && game.delay == INTERPIECE_DELAY) {
         suspend_game();
-        return 1;
+        return REDRAW_ALL;
     }
-    if (old_phase != game.phase || old_x != (uint8_t)game.x ||
-        (game.phase == CLEARING && ((old_delay ^ game.delay) & 2u)) ||
-        memcmp(&old_piece, &game.piece, sizeof(Piece)) ||
-        (game.rules.mode == FLASH && !(input_state.frame & 15u))) return REDRAW_ALL;
-    if (old_score != game.score || old_time != game.time) {
-        return game.next.gems[0] == MAGIC ? REDRAW_ALL : REDRAW_SCORE_AND_TIME;
-    }
-    return REDRAW_NONE;
+    /* Motion, rotation and the ghost are all OAM-only on every theme. */
+    if (old_phase != game.phase ||
+        (game.phase == CLEARING && old_delay > 4u && game.delay <= 4u)) return REDRAW_ALL;
+    return old_score != game.score || old_time != game.time ? REDRAW_SCORE_AND_TIME : REDRAW_NONE;
 }
 
 static uint8_t update(uint8_t held, uint8_t pressed) {
@@ -221,6 +228,11 @@ static uint8_t update(uint8_t held, uint8_t pressed) {
         case RECORDS: return records_input(pressed);
         case CONTROLS:
             if (pressed & J_B) { change_screen(TITLE); return 1; }
+            if (pressed & (J_A | J_LEFT | J_RIGHT)) {
+                view.cursor ^= 1u;
+                game_sound(MOVE_SOUND);
+                return 1;
+            }
             return 0;
         case BOARD: return board_frame(held, pressed);
         case PAUSED:
@@ -243,8 +255,11 @@ static void sample_buttons(void) NONBANKED {
 }
 
 void columns_play_loop(void) {
-    uint8_t held, pressed, redraw, now;
+    uint8_t held, pressed, redraw, now, previous_screen;
 
+    /* GB Studio initialized its handlers in bank 1. The LCD dispatch list
+       and GBDK scratch in our freshly selected bank 2 contain power-on RAM. */
+    memset((void *)RUNTIME_WRAM, 0, VIEW_WRAM - RUNTIME_WRAM);
     memset((void *)&input_state, 0, sizeof(input_state));
     input_state.seed = 1;
     memset(&view, 0, sizeof(view));
@@ -252,7 +267,6 @@ void columns_play_loop(void) {
     IF_REG = 0;
     remove_VBL(VBL_isr);
     add_VBL(sample_buttons);
-    remove_LCD_ISRs();
     enable_interrupts();
     save_load();
     view_init();
@@ -273,9 +287,15 @@ void columns_play_loop(void) {
             pressed = input_state.pressed;
             input_state.pressed = 0;
         }
+        previous_screen = view.screen;
         redraw = update(held, pressed);
         columns_music_update();
         view_present(redraw, input_state.frame);
+        if (previous_screen == BOARD && view.screen == RESULTS) {
+            /* A late rotation/drop sampled during the final save must not
+               restart a run or dismiss initials before the results appear. */
+            CRITICAL { input_state.pressed = 0; }
+        }
     }
 }
 

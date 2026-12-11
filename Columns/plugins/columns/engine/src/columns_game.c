@@ -8,7 +8,6 @@
 
 #define FLASH_CELL ((ROWS - 1u) * COLS + COLS / 2u)
 #define ROW_END ((int8_t)(ROWS - PIECE_SIZE))
-#define INTERPIECE_DELAY 15u
 
 __at(GAME_WRAM) Game game;
 typedef char game_must_fit_wram[(sizeof(Game) <= SAVE_WRAM - GAME_WRAM) ? 1 : -1];
@@ -20,10 +19,14 @@ static const int8_t direction_x[4] = { 1, 0, 1, -1 };
 static const int8_t direction_y[4] = { 0, 1, 1, 1 };
 
 static uint16_t random_word(void) {
-    /* A maximal-period 16-bit Galois LFSR. The nonzero seed is saved with the run. */
+    /* Xorshift16. Mix the full saved state on every draw, so neighboring
+       jewels don't inherit seven of the same bits from the previous draw. */
     uint16_t n = game.random;
-    game.random = (n >> 1u) ^ ((n & 1u) ? 0xB400u : 0u);
-    return game.random;
+    n ^= n << 7u;
+    n ^= n >> 9u;
+    n ^= n << 8u;
+    game.random = n;
+    return n;
 }
 
 static uint8_t random_color(void) {
@@ -119,10 +122,24 @@ static void collapse(void) {
     }
 }
 
+static uint16_t threshold(uint8_t level) {
+    uint16_t count = (level - game.rules.level + 1u) * 50u;
+    if (game.rules.mode == STANDARD) count += 5u * level * (level - 1u);
+    return count;
+}
+
+uint8_t game_progress(void) BANKED {
+    uint16_t start, end;
+    if (game.level == MAX_LEVEL) return 8;
+    start = game.level == game.rules.level ? 0 : threshold(game.level - 1u);
+    end = threshold(game.level);
+    if (game.jewels >= end) return 8;
+    if (game.jewels <= start) return 0;
+    return (uint8_t)(((game.jewels - start) * 8u) / (end - start));
+}
+
 static void next_level(void) {
-    uint16_t threshold = (game.level - game.rules.level + 1u) * 50u;
-    if (game.rules.mode == STANDARD) threshold += 5u * game.level * (game.level - 1u);
-    if (game.jewels >= threshold && game.level < MAX_LEVEL) ++game.level;
+    if (game.level < MAX_LEVEL && game.jewels >= threshold(game.level)) ++game.level;
 }
 
 static void spawn(void) {
@@ -131,7 +148,6 @@ static void spawn(void) {
     game.x = COLS / 2u;
     game.y = -(int8_t)PIECE_SIZE;
     game.fall = 0;
-    game.chain = 0;
     game.phase = FALLING;
     game.delay = INTERPIECE_DELAY;
 }
@@ -156,16 +172,18 @@ static void resolve(uint8_t magic) {
     game_sound(CLEAR_SOUND);
 }
 
-static void lock_piece(void) {
+static uint8_t lock_piece(void) {
     uint8_t i, magic = EMPTY;
     if (game.y < 0) {
         finish(STACK_FULL);
-        return;
+        return CELLS;
     }
     i = (uint8_t)game.y * COLS + (uint8_t)game.x;
     game.well[i] = game.piece.gems[0];
     game.well[i + COLS] = game.piece.gems[1];
     game.well[i + 2u * COLS] = game.piece.gems[2];
+    /* Keep the previous award readable until the next piece lands. */
+    game.chain = 0;
     game.bonus = 0;
     game_sound(LOCK_SOUND);
     if (game.piece.gems[0] == MAGIC) {
@@ -176,30 +194,30 @@ static void lock_piece(void) {
         }
     }
     resolve(magic);
+    return i;
 }
 
 static void fill_height(void) {
-    uint8_t height = game.rules.height;
-    uint8_t color = random_color(), tries, x, y;
+    uint8_t height = START_HEIGHT(game.rules);
+    uint8_t color, tries, x, y;
     uint8_t end = RUBY + game.rules.colors;
-    uint8_t alternate = random_color();
 
-    if (game.rules.mode == FLASH && height < 2) height = 2;
     for (y = ROWS - height; y != ROWS; ++y) {
-        if (game.rules.colors > 3u && (y & 1u)) color = random_color();
         for (x = 0; x != COLS; ++x) {
+            color = random_color();
             for (tries = 0; tries != game.rules.colors; ++tries) {
                 if (color == end) color = RUBY;
                 if (!(color == jewel_at(x - 1, y) && color == jewel_at(x - 2, y)) &&
                     !(color == jewel_at(x - 1, y - 1) && color == jewel_at(x - 2, y - 2)) &&
                     !(color == jewel_at(x + 1, y - 1) && color == jewel_at(x + 2, y - 2)) &&
-                    color != jewel_at(x, y - 1) && color != jewel_at(x, y - 2)) break;
+                    !(color == jewel_at(x, y - 1) && color == jewel_at(x, y - 2))) break;
                 ++color;
             }
             if (tries == game.rules.colors) {
                 /* At low color counts a rotation of the rows guarantees a
                    full starting stack with no pre-existing match. */
                 uint8_t dy, dx;
+                uint8_t alternate = random_color();
                 for (dy = ROWS - height; dy != ROWS; ++dy) {
                     for (dx = 0; dx != COLS; ++dx) {
                         game.well[dy * COLS + dx] =
@@ -208,7 +226,7 @@ static void fill_height(void) {
                 }
                 return;
             }
-            game.well[y * COLS + x] = color++;
+            game.well[y * COLS + x] = color;
         }
     }
 }
@@ -224,11 +242,11 @@ void game_new(const Options *rules, uint16_t seed) BANKED {
     game.delay = 0;
 }
 
-void game_tick(uint8_t moves, uint8_t elapsed_frames) BANKED {
+uint8_t game_tick(uint8_t moves, uint8_t elapsed_frames) BANKED {
     uint8_t i, gem, interval, drop;
     int8_t next_x, bottom;
 
-    if (game.phase == ENDED) return;
+    if (game.phase == ENDED) return CELLS;
     /* A CGB LCD frame is 70224 CPU clocks at 4194304 Hz. */
     game.clock += (elapsed_frames == 1u) ? 4389ul : 4389ul * elapsed_frames;
     while (game.clock >= 262144ul) {
@@ -236,7 +254,7 @@ void game_tick(uint8_t moves, uint8_t elapsed_frames) BANKED {
         if (game.time != UINT16_MAX) ++game.time;
         if (game.rules.mode == TIME_ATTACK && game.time == TIME_LIMIT) {
             finish(TIME_EXPIRED);
-            return;
+            return CELLS;
         }
     }
 
@@ -253,7 +271,7 @@ void game_tick(uint8_t moves, uint8_t elapsed_frames) BANKED {
         } else if (!game.delay && game.phase == SETTLING) {
             resolve(EMPTY);
         }
-        return;
+        return CELLS;
     }
 
     interval = fall_intervals[game.level - 1u];
@@ -278,20 +296,21 @@ void game_tick(uint8_t moves, uint8_t elapsed_frames) BANKED {
         drop = bottom - game.y;
         if (drop) add_score((uint16_t)drop * (game.level + 1u) * 2u);
         game.y = bottom;
-        lock_piece();
+        return lock_piece();
     } else if (moves & J_DOWN) {
         game.fall = 0;
         if (fits(game.x, game.y + 1)) {
             ++game.y;
             add_score((game.level + 1u) * 2u);
         } else {
-            lock_piece();
+            return lock_piece();
         }
     } else if (++game.fall >= interval) {
         game.fall = 0;
         if (fits(game.x, game.y + 1)) ++game.y;
-        else lock_piece();
+        else return lock_piece();
     } else if (game.fall == 8u && !fits(game.x, game.y + 1)) {
-        lock_piece();
+        return lock_piece();
     }
+    return CELLS;
 }
